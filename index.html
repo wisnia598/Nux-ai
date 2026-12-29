@@ -83,6 +83,10 @@
         <input id="apiKeyInput" type="password" placeholder="AIza..." />
       </div>
       <div>
+        <label>Model Gemini</label>
+        <input id="modelInput" type="text" placeholder="gemini-3.5-flash-lite" />
+      </div>
+      <div>
         <label>Instrukcja z Twojego Gema (gitara, przetworniki, styl)</label>
         <textarea id="gemPromptInput" rows="5"></textarea>
       </div>
@@ -114,6 +118,7 @@
 // =========================================================================
 const BLE_MIDI_SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
 const BLE_MIDI_CHAR    = "7772e5db-3868-4112-a1a9-f2669d106bf3";
+const DEFAULT_MODEL    = "gemini-3.5-flash-lite";
 
 // UWAGA: Jeśli któryś blok w Twoim v2.3 nie reaguje, sprawdź numer CC
 // w `NuxConstants.dart` (repozytorium tuntorius/mightier_amp) i podmień poniżej.
@@ -279,7 +284,8 @@ let history = [];
 
 async function callGemini(apiKey) {
   const sysPrompt = localStorage.getItem("nux_gem_prompt") || DEFAULT_GEM_PROMPT;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const modelName = (localStorage.getItem("nux_gemini_model") || DEFAULT_MODEL).trim();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -365,12 +371,14 @@ document.getElementById("promptInput").onkeydown = e => { if (e.key === "Enter")
 const settingsPanel = document.getElementById("settingsPanel");
 document.getElementById("btnSettings").onclick = () => {
   document.getElementById("apiKeyInput").value = localStorage.getItem("nux_api_key") || "";
+  document.getElementById("modelInput").value = localStorage.getItem("nux_gemini_model") || DEFAULT_MODEL;
   document.getElementById("gemPromptInput").value = localStorage.getItem("nux_gem_prompt") || DEFAULT_GEM_PROMPT;
   settingsPanel.classList.add("open");
 };
 document.getElementById("btnCloseSettings").onclick = () => settingsPanel.classList.remove("open");
 document.getElementById("btnSaveSettings").onclick = () => {
   localStorage.setItem("nux_api_key", document.getElementById("apiKeyInput").value.trim());
+  localStorage.setItem("nux_gemini_model", document.getElementById("modelInput").value.trim() || DEFAULT_MODEL);
   localStorage.setItem("nux_gem_prompt", document.getElementById("gemPromptInput").value.trim());
   settingsPanel.classList.remove("open");
   addMsg("Zapisano ustawienia lokalnie na telefonie.", "sys");
