@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#121214" />
+  <title>NUX Mighty Air AI (v2.3 Full Rig)</title>
+  <style>
+    :root {
+      --bg: #111114; --surface: #1b1b20; --surface2: #24242b; --accent: #ff6b2b;
+      --ok: #2ecc71; --text: #f1f1f4; --muted: #9898a6; --border: #2e2e38;
+      --c-gate: #2ecc71; --c-efx: #a855f7; --c-amp: #ef4444; --c-ir: #3b82f6;
+      --c-mod: #06b6d4; --c-dly: #14b8a6; --c-rvb: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border); gap: 6px; flex-shrink: 0;
+    }
+    .title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #e74c3c; flex-shrink: 0; }
+    .dot.connected { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .actions { display: flex; gap: 5px; }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      padding: 7px 10px; font-weight: 600; font-size: 12px; cursor: pointer;
+    }
+    button.secondary { background: #2c2c36; color: var(--text); }
+    button.small { padding: 6px 8px; font-size: 11px; }
+    button:disabled { opacity: 0.5; }
+
+    /* Pasek 7 bloków łańcucha sygnałowego */
+    #chainBar {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+      padding: 7px 8px; background: #16161a; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .blk-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 6px 2px; border-radius: 7px; background: var(--surface); border: 1.5px solid var(--border);
+      color: var(--muted); font-size: 10px; font-weight: 700; cursor: pointer; transition: 0.15s;
+      min-width: 0;
+    }
+    .blk-btn .blk-sub {
+      font-size: 8.5px; font-weight: 500; opacity: 0.85; max-width: 100%;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;
+    }
+    .blk-btn.on { color: #fff; background: var(--surface2); }
+    .blk-btn.on[data-block="gate"]  { border-color: var(--c-gate); box-shadow: inset 0 0 0 1px rgba(46,204,113,0.2); }
+    .blk-btn.on[data-block="efx"]   { border-color: var(--c-efx);  box-shadow: inset 0 0 0 1px rgba(168,85,247,0.2); }
+    .blk-btn.on[data-block="amp"]   { border-color: var(--c-amp);  box-shadow: inset 0 0 0 1px rgba(239,68,68,0.2); }
+    .blk-btn.on[data-block="ir"]    { border-color: var(--c-ir);   box-shadow: inset 0 0 0 1px rgba(59,130,246,0.2); }
+    .blk-btn.on[data-block="mod"]   { border-color: var(--c-mod);  box-shadow: inset 0 0 0 1px rgba(6,182,212,0.2); }
+    .blk-btn.on[data-block="delay"] { border-color: var(--c-dly);  box-shadow: inset 0 0 0 1px rgba(20,184,166,0.2); }
+    .blk-btn.on[data-block="reverb"]{ border-color: var(--c-rvb);  box-shadow: inset 0 0 0 1px rgba(245,158,11,0.2); }
+    .blk-btn.selected { transform: translateY(-1px); background: #2d2d39; }
+
+    /* Szuflada edycji aktywnego bloku */
+    #blockDrawer {
+      display: none; background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 12px; flex-shrink: 0; max-height: 44dvh; overflow-y: auto;
+    }
+    #blockDrawer.open { display: block; }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;
+    }
+    .drawer-head select {
+      flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 8px; font-size: 13px; font-weight: 600;
+    }
+    .knob-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 9px; }
+    .knob-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--text); }
+    .knob-top span.val { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+    .toggle-pill {
+      padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: #2e2e38; color: var(--muted); border: 1px solid var(--border);
+    }
+    .toggle-pill.active { background: var(--ok); color: #0b1f12; border-color: var(--ok); }
+
+    /* Czat */
+    #chat { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+    .msg {
+      max-width: 92%; padding: 10px 12px; border-radius: 12px;
+      line-height: 1.45; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
+    .msg.ai { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
+    .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: 11.5px; text-align: center; padding: 4px 8px; }
+    .msg.ok {
+      align-self: stretch; background: rgba(46, 204, 113, 0.1); color: #7ef0ae;
+      border: 1px solid rgba(46, 204, 113, 0.3); font-size: 12px; text-align: left;
+    }
+    footer {
+      display: flex; gap: 7px; padding: 9px 10px; background: var(--surface);
+      border-top: 1px solid var(--border); flex-shrink: 0;
+    }
+    #promptInput {
+      flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 15px; outline: none; min-width: 0;
+    }
+
+    /* Modale */
+    .panel {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.78);
+      z-index: 30; align-items: center; justify-content: center; padding: 14px;
+    }
+    .panel.open { display: flex; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 440px; padding: 16px; display: flex; flex-direction: column;
+      gap: 10px; max-height: 90dvh; overflow-y: auto;
+    }
+    .card label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    .card input[type="text"], .card input[type="password"], .card input[type="number"], .card textarea {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px; font-size: 14px;
+    }
+    .row { display: flex; gap: 7px; flex-wrap: wrap; }
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+    .hint { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title"><span id="bleDot" class="dot"></span> NUX Air v2.3</div>
+    <div class="actions">
+      <button id="btnConnect">Połącz BLE</button>
+      <button class="secondary" id="btnTools">🎛️</button>
+      <button class="secondary" id="btnSettings">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Wizualny pasek 7 bloków (kliknij dowolny blok, aby podejrzeć lub zmienić pokrętła) -->
+  <section id="chainBar">
+    <button class="blk-btn" data-block="gate"><span>GATE</span><span class="blk-sub">OFF</span></button>
+    <button class="blk-btn" data-block="efx"><span>EFX</span><span class="blk-sub">OFF</span></button>
+    <button class="blk-btn on" data-block="amp"><span>AMP</span><span class="blk-sub">Deluxe Rvb</span></button>
+    <button class="blk-btn on" data-block="ir"><span>IR</span><span class="blk-sub">DR112</span></button>
+    <button class="blk-btn" data-block="mod"><span>MOD</span><span class="blk-sub">OFF</span></button>
+    <button class="blk-btn" data-block="delay"><span>DLY</span><span class="blk-sub">OFF</span></button>
+    <button class="blk-btn" data-block="reverb"><span>RVB</span><span class="blk-sub">OFF</span></button>
+  </section>
+
+  <!-- Rozwijany edytor pokręteł wybranego bloku -->
+  <section id="blockDrawer"></section>
+
+  <main id="chat">
+    <div class="msg sys">Pełna biblioteka NUX Mighty Air v2.3 (Mightier Amp MIDI CC).<br>Połącz BLE, wpisz czego potrzebujesz, a potem kliknij dowolny blok powyżej, aby ręcznie dostroić pokrętła.</div>
+  </main>
+
+  <footer>
+    <input id="promptInput" type="text" placeholder="Np. mocny metal, ciepły blues, akustyk..." />
+    <button id="btnSend">Wyślij</button>
+  </footer>
+
+  <!-- Panel ustawień -->
+  <div id="settingsPanel" class="panel">
+    <div class="card">
+      <strong>Ustawienia Gemini &amp; Gema</strong>
+      <div>
+        <label>Klucz Gemini API (z Google AI Studio)</label>
+        <input id="apiKeyInput" type="password" placeholder="AIza..." />
+      </div>
+      <div>
+        <label>Model Gemini</label>
+        <input id="modelInput" type="text" placeholder="gemini-3.5-flash-lite" />
+      </div>
+      <div>
+        <label>Twoja instrukcja Gema (gitara, przetworniki, styl)</label>
+        <textarea id="gemPromptInput" rows="5"></textarea>
+        <div class="hint" style="margin-top:4px">Pełna lista modeli i pokręteł v2.3 jest dołączana automatycznie pod spodem — nie musisz jej tu wpisywać.</div>
+      </div>
+      <label class="check-row">
+        <input id="fastModeInput" type="checkbox" />
+        Tryb szybki (1 zapytanie API: wgrywa brzmienie bez dłuższego opisu)
+      </label>
+      <div class="row">
+        <button id="btnSaveSettings" style="flex:1">Zapisz</button>
+        <button class="secondary" id="btnCloseSettings">Zamknij</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel narzędzi: Kanały, Zapis w NUX, Tester CC -->
+  <div id="toolsPanel" class="panel">
+    <div class="card">
+      <strong>Kanały i pamięć NUX Mighty Air</strong>
+      <div class="hint">Przełącz kanał na głośniku (CC 49):</div>
+      <div class="row">
+        <button class="secondary small" style="flex:1" onclick="selectChannel(0)">1 Clean</button>
+        <button class="secondary small" style="flex:1" onclick="selectChannel(1)">2 OD</button>
+        <button class="secondary small" style="flex:1" onclick="selectChannel(2)">3 Dist</button>
+        <button class="secondary small" style="flex:1" onclick="selectChannel(3)">4 AGSim</button>
+      </div>
+      <div class="row">
+        <button class="secondary small" style="flex:1" onclick="selectChannel(4)">5 Pop B</button>
+        <button class="secondary small" style="flex:1" onclick="selectChannel(5)">6 Rock B</button>
+        <button class="secondary small" style="flex:1" onclick="selectChannel(6)">7 Funk B</button>
+      </div>
+      <div class="row">
+        <button style="flex:1" onclick="saveCurrentPresetToNux()">💾 Zapisz bieżące brzmienie w pamięci NUX</button>
+      </div>
+      <div class="row">
+        <button class="secondary small" style="flex:1" onclick="resendFullRig()">🔄 Wyślij cały aktualny Rig ponownie</button>
+        <button class="secondary small" style="flex:1" onclick="clearChat()">🧹 Wyczyść czat</button>
+      </div>
+      <hr />
+      <strong>Ręczny tester MIDI CC</strong>
+      <div class="row">
+        <div style="flex:1"><label>Numer CC (0-127)</label><input id="testCc" type="number" value="79" min="0" max="127" /></div>
+        <div style="flex:1"><label>Wartość (0-127)</label><input id="testVal" type="number" value="90" min="0" max="127" /></div>
+      </div>
+      <div class="row">
+        <button id="btnSendTestCc" class="secondary" style="flex:1">Wyślij pakiet CC</button>
+        <button class="secondary" id="btnCloseTools">Zamknij</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+// =========================================================================
+// 1. ZWERYFIKOWANA SPECYFIKACJA NUX MIGHTY AIR v2.3 (Mightier Amp)
+// =========================================================================
+const BLE_MIDI_SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
+const BLE_MIDI_CHAR    = "7772e5db-3868-4112-a1a9-f2669d106bf3";
+const DEFAULT_MODEL    = "gemini-3.5-flash-lite";
+
+// Dokładne numery MIDI CC z NuxConstants.dart
+const CC = {
+  CHANNEL: 49,       // bCC_CtrlType
+  CTRL_CMD: 127,     // bCC_CtrlCmd (0x7e = 126 zapis presetu)
+
+  GATE_ENABLE: 22,   // bCC_GateEnable
+  GATE_THRESH: 23,   // bCC_GateThresold
+  GATE_DECAY:  24,   // bCC_GateDecay
+
+  EFX_ENABLE:  84,   // bCC_DistEnable
+  EFX_MODE:    12,   // bCC_DistMode
+  EFX_P1:      21,   // bCC_DistGain
+  EFX_P2:      17,   // bCC_DistTone
+  EFX_P3:      10,   // bCC_DistLevel
+
+  AMP_ENABLE:  102,  // bCC_AmpEnable
+  AMP_MODE:    75,   // bCC_AmpModeSetup
+  AMP_GAIN:    79,   // bCC_AmpDrive
+  AMP_MASTER:  81,   // bCC_AmpMaster
+  AMP_BASS:    13,   // bCC_OverDriveDrive
+  AMP_MID:     14,   // bCC_OverDriveTone
+  AMP_TREBLE:  15,   // bCC_OverDriveLevel
+  AMP_PRES:    80,   // bCC_AmpPresence (Presence / Bright / Cut / Mid Freq)
+
+  CAB_ENABLE:  101,  // bCC_CabEnable
+  CAB_MODE:    71,   // bCC_CabMode
+  CAB_LEVEL:   11,   // bCC_Routing (decibelMP2: -12..+12 dB)
+
+  MOD_ENABLE:  56,   // bCC_ModfxEnable
+  MOD_MODE:    58,   // bCC_ModfxMode
+  MOD_P1:      51,   // bCC_ModfxRate
+  MOD_P2:      52,   // bCC_ModfxDepth
+  MOD_P3:      55,   // bCC_ChorusLevel
+
+  DLY_ENABLE:  28,   // bCC_DelayEnable
+  DLY_MODE:    88,   // bCC_DelayMode
+  DLY_TIME:    30,   // bCC_DelayTime
+  DLY_REPEAT:  31,   // bCC_DelayRepeat
+  DLY_MIX:     85,   // bCC_DelayLevel
+
+  RVB_ENABLE:  36,   // bCC_ReverbEnable
+  RVB_MODE:    37,   // bCC_ReverbMode
+  RVB_DECAY:   86,   // bCC_ReverbDecay
+  RVB_MIX:     87,   // bCC_ReverbLevel
+  RVB_TONE:    34    // bCC_ReverbRouting (Tone / Damp)
+};
+
+// Pełna dwupoziomowa biblioteka modeli i ich wewnętrznych pokręteł (v2.1 / v2.3)
+const LIBRARY = {
+  gate: {
+    label: "Noise Gate", enableCC: CC.GATE_ENABLE, modeCC: null,
+    models: [
+      {
+        index: 0, name: "Noise Gate",
+        params: [
+          { key: "threshold", label: "Threshold", cc: CC.GATE_THRESH, type: "pct", def: 40 },
+          { key: "decay",     label: "Decay",     cc: CC.GATE_DECAY,  type: "pct", def: 30 }
+        ]
+      }
+    ]
+  },
+  efx: {
+    label: "EFX", enableCC: CC.EFX_ENABLE, modeCC: CC.EFX_MODE,
+    models: [
+      { index: 0,  name: "Touch Wah", params: [
+        { key: "type",  label: "Type",  cc: CC.EFX_P1, type: "raw", min: 0, max: 5, def: 1 },
+        { key: "wow",   label: "Wow",   cc: CC.EFX_P2, type: "pct", def: 60 },
+        { key: "sense", label: "Sense", cc: CC.EFX_P3, type: "pct", def: 27 }
+      ]},
+      { index: 1,  name: "Uni Vibe", params: [
+        { key: "rate",  label: "Rate",  cc: CC.EFX_P1, type: "pct", def: 73 },
+        { key: "depth", label: "Depth", cc: CC.EFX_P2, type: "pct", def: 83 },
+        { key: "mode",  label: "Mode",  cc: CC.EFX_P3, type: "vibe", def: 0 }
+      ]},
+      { index: 2,  name: "Tremolo", params: [
+        { key: "rate",  label: "Rate",  cc: CC.EFX_P1, type: "pct", def: 58 },
+        { key: "depth", label: "Depth", cc: CC.EFX_P2, type: "pct", def: 73 }
+      ]},
+      { index: 3,  name: "PH 100", params: [
+        { key: "intensity", label: "Intensity", cc: CC.EFX_P1, type: "pct", def: 78 },
+        { key: "rate",      label: "Rate",      cc: CC.EFX_P2, type: "pct", def: 54 }
+      ]},
+      { index: 4,  name: "ST Singer", params: [
+        { key: "volume", label: "Volume", cc: CC.EFX_P1, type: "pct", def: 35 },
+        { key: "gain",   label: "Gain",   cc: CC.EFX_P2, type: "pct", def: 78 },
+        { key: "filter", label: "Filter", cc: CC.EFX_P3, type: "pct", def: 65 }
+      ]},
+      { index: 5,  name: "T Screamer", params: [
+        { key: "level", label: "Level", cc: CC.EFX_P1, type: "pct", def: 41 },
+        { key: "tone",  label: "Tone",  cc: CC.EFX_P2, type: "pct", def: 67 },
+        { key: "drive", label: "Drive", cc: CC.EFX_P3, type: "pct", def: 50 }
+      ]},
+      { index: 6,  name: "Katana", params: [
+        { key: "boost",  label: "Boost",  cc: CC.EFX_P1, type: "bool", def: true },
+        { key: "volume", label: "Volume", cc: CC.EFX_P2, type: "pct",  def: 78 }
+      ]},
+      { index: 7,  name: "3 Band EQ", params: [
+        { key: "bass",   label: "Bass",   cc: CC.EFX_P1, type: "pct", def: 50 },
+        { key: "middle", label: "Middle", cc: CC.EFX_P2, type: "pct", def: 50 },
+        { key: "treble", label: "Treble", cc: CC.EFX_P3, type: "pct", def: 50 }
+      ]},
+      { index: 8,  name: "Muff Fuzz", params: [
+        { key: "level",   label: "Level",   cc: CC.EFX_P1, type: "pct", def: 40 },
+        { key: "tone",    label: "Tone",    cc: CC.EFX_P2, type: "pct", def: 50 },
+        { key: "sustain", label: "Sustain", cc: CC.EFX_P3, type: "pct", def: 40 }
+      ]},
+      { index: 9,  name: "Crunch", params: [
+        { key: "level", label: "Level", cc: CC.EFX_P1, type: "pct", def: 20 },
+        { key: "tone",  label: "Tone",  cc: CC.EFX_P2, type: "pct", def: 80 },
+        { key: "gain",  label: "Gain",  cc: CC.EFX_P3, type: "pct", def: 50 }
+      ]},
+      { index: 10, name: "Red Dirt", params: [
+        { key: "drive", label: "Drive", cc: CC.EFX_P1, type: "pct", def: 80 },
+        { key: "tone",  label: "Tone",  cc: CC.EFX_P2, type: "pct", def: 30 },
+        { key: "level", label: "Level", cc: CC.EFX_P3, type: "pct", def: 40 }
+      ]},
+      { index: 11, name: "Morning Drive", params: [
+        { key: "level", label: "Level", cc: CC.EFX_P1, type: "pct", def: 50 },
+        { key: "tone",  label: "Tone",  cc: CC.EFX_P2, type: "pct", def: 50 },
+        { key: "drive", label: "Drive", cc: CC.EFX_P3, type: "pct", def: 50 }
+      ]},
+      { index: 12, name: "Dist One", params: [
+        { key: "level", label: "Level", cc: CC.EFX_P1, type: "pct", def: 50 },
+        { key: "tone",  label: "Tone",  cc: CC.EFX_P2, type: "pct", def: 40 },
+        { key: "drive", label: "Drive", cc: CC.EFX_P3, type: "pct", def: 55 }
+      ]},
+      { index: 13, name: "Rose Comp", params: [
+        { key: "level",   label: "Level",   cc: CC.EFX_P1, type: "pct", def: 45 },
+        { key: "sustain", label: "Sustain", cc: CC.EFX_P2, type: "pct", def: 55 }
+      ]}
+    ]
+  },
+  amp: {
+    label: "AMP", enableCC: CC.AMP_ENABLE, modeCC: CC.AMP_MODE,
+    models: [
+      { index: 0,  name: "Jazz Clean",  cat: "Clean",    defaultCab: "JZ120", params: [
+        { key: "gain",   label: "Gain",   cc: CC.AMP_GAIN,   type: "pct",  def: 65 },
+        { key: "level",  label: "Level",  cc: CC.AMP_MASTER, type: "pct",  def: 70 },
+        { key: "bass",   label: "Bass",   cc: CC.AMP_BASS,   type: "pct",  def: 50 },
+        { key: "middle", label: "Middle", cc: CC.AMP_MID,    type: "pct",  def: 65 },
+        { key: "treble", label: "Treble", cc: CC.AMP_TREBLE, type: "pct",  def: 55 },
+        { key: "bright", label: "Bright", cc: CC.AMP_PRES,   type: "bool", def: true }
+      ]},
+      { index: 1,  name: "Deluxe Rvb",  cat: "Clean",    defaultCab: "DR112", params: [
+        { key: "gain",   label: "Gain",   cc: CC.AMP_GAIN,   type: "pct", def: 65 },
+        { key: "level",  label: "Level",  cc: CC.AMP_MASTER, type: "pct", def: 80 },
+        { key: "bass",   label: "Bass",   cc: CC.AMP_BASS,   type: "pct", def: 50 },
+        { key: "middle", label: "Middle", cc: CC.AMP_MID,    type: "pct", def: 70 },
+        { key: "treble", label: "Treble", cc: CC.AMP_TREBLE, type: "pct", def: 60 }
+      ]},
+      { index: 2,  name: "Twin Rvb",    cat: "Clean",    defaultCab: "TR212", params: [
+        { key: "gain",   label: "Gain",   cc: CC.AMP_GAIN,   type: "pct",  def: 60 },
+        { key: "level",  label: "Level",  cc: CC.AMP_MASTER, type: "pct",  def: 85 },
+        { key: "bass",   label: "Bass",   cc: CC.AMP_BASS,   type: "pct",  def: 60 },
+        { key: "middle", label: "Middle", cc: CC.AMP_MID,    type: "pct",  def: 70 },
+        { key: "treble", label: "Treble", cc: CC.AMP_TREBLE, type: "pct",  def: 55 },
+        { key: "bright", label: "Bright", cc: CC.AMP_PRES,   type: "bool", def: true }
+      ]},
+      { index: 3,  name: "Class A30",   cat: "Drive",    defaultCab: "A212",  params: [
+        { key: "gain",   label: "Gain",   cc: CC.AMP_GAIN,   type: "pct", def: 50 },
+        { key: "level",  label: "Level",  cc: CC.AMP_MASTER, type: "pct", def: 80 },
+        { key: "bass",   label: "Bass",   cc: CC.AMP_BASS,   type: "pct", def: 60 },
+        { key: "cut",    label: "Cut",    cc: CC.AMP_PRES,   type: "pct", def: 40 },
+        { key: "treble", label: "Treble", cc: CC.AMP_TREBLE, type: "pct", def: 60 }
+      ]},
+      { index: 4,  name: "Brit 800",    cat: "Drive",    defaultCab: "V1960", params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 44 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 81 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 35 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 71 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 52 },
+        { key: "presence", label: "Presence", cc: CC.AMP_PRES,   type: "pct", def: 58 }
+      ]},
+      { index: 5,  name: "1987x50",     cat: "Drive",    defaultCab: "GB412", params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 44 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 81 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 35 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 71 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 52 },
+        { key: "presence", label: "Presence", cc: CC.AMP_PRES,   type: "pct", def: 58 }
+      ]},
+      { index: 6,  name: "Fireman HBE", cat: "HighGain", defaultCab: "V412",  params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 70 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 77 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 55 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 65 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 60 },
+        { key: "presence", label: "Presence", cc: CC.AMP_PRES,   type: "pct", def: 70 }
+      ]},
+      { index: 7,  name: "Dual Rect",   cat: "HighGain", defaultCab: "V412",  params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 60 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 70 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 55 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 65 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 50 },
+        { key: "presence", label: "Presence", cc: CC.AMP_PRES,   type: "pct", def: 65 }
+      ]},
+      { index: 8,  name: "DIE VH4",     cat: "HighGain", defaultCab: "GB412", params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 65 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 80 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 55 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 60 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 60 },
+        { key: "presence", label: "Presence", cc: CC.AMP_PRES,   type: "pct", def: 65 }
+      ]},
+      { index: 9,  name: "AGL",         cat: "Bass",     defaultCab: "AGL DB810", params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 61 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 89 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 72 },
+        { key: "mid_freq", label: "Mid Freq", cc: CC.AMP_PRES,   type: "pct", def: 63 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 50 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 63 }
+      ]},
+      { index: 10, name: "Starlift",    cat: "Bass",     defaultCab: "MKB 410", params: [
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct",  def: 60 },
+        { key: "mid_freq", label: "Mid Freq", cc: CC.AMP_PRES,   type: "pct",  def: 45 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct",  def: 70 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct",  def: 55 },
+        { key: "contour",  label: "Contour",  cc: CC.AMP_GAIN,   type: "bool", def: false },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct",  def: 80 }
+      ]},
+      { index: 11, name: "MLD",         cat: "Bass",     defaultCab: "TRC 410", params: [
+        { key: "gain",     label: "Gain",     cc: CC.AMP_GAIN,   type: "pct", def: 61 },
+        { key: "level",    label: "Level",    cc: CC.AMP_MASTER, type: "pct", def: 89 },
+        { key: "bass",     label: "Bass",     cc: CC.AMP_BASS,   type: "pct", def: 72 },
+        { key: "mid_freq", label: "Mid Freq", cc: CC.AMP_PRES,   type: "pct", def: 63 },
+        { key: "middle",   label: "Middle",   cc: CC.AMP_MID,    type: "pct", def: 50 },
+        { key: "treble",   label: "Treble",   cc: CC.AMP_TREBLE, type: "pct", def: 63 }
+      ]},
+      { index: 12, name: "Stageman",    cat: "Acoustic", defaultCab: "M D45 EG Magnetic", params: [
+        { key: "gain",   label: "Gain",   cc: CC.AMP_GAIN,   type: "pct", def: 60 },
+        { key: "level",  label: "Level",  cc: CC.AMP_MASTER, type: "pct", def: 70 },
+        { key: "bass",   label: "Bass",   cc: CC.AMP_BASS,   type: "pct", def: 60 },
+        { key: "middle", label: "Middle", cc: CC.AMP_MID,    type: "pct", def: 40 },
+        { key: "treble", label: "Treble", cc: CC.AMP_TREBLE, type: "pct", def: 45 }
+      ]}
+    ]
+  },
+  ir: {
+    label: "IR Cabinet", enableCC: CC.CAB_ENABLE, modeCC: CC.CAB_MODE,
+    models: [
+      "V1960", "A212", "BS410", "DR112", "GB412", "JZ120", "TR212", "V412",
+      "AGL DB810", "AMP SV810", "MKB 410", "TRC 410",
+      "G HBird EG Magnetic", "G J15 EG Magnetic", "M D45 EG Magnetic",
+      "GIB J200 EG Magnetic", "GIB J45 EG Magnetic", "TL 314 EG Magnetic", "M HD28 EG Magnetic"
+    ].map((name, idx) => ({
+      index: idx, name,
+      params: [{ key: "level_db", label: "Level (dB)", cc: CC.CAB_LEVEL, type: "db", min: -12, max: 12, def: 0 }]
+    }))
+  },
+  mod: {
+    label: "MOD", enableCC: CC.MOD_ENABLE, modeCC: CC.MOD_MODE,
+    models: [
+      { index: 0, name: "PH 100", params: [
+        { key: "intensity", label: "Intensity", cc: CC.MOD_P1, type: "pct", def: 60 },
+        { key: "rate",      label: "Rate",      cc: CC.MOD_P2, type: "pct", def: 39 }
+      ]},
+      { index: 1, name: "CE-1", params: [
+        { key: "intensity", label: "Intensity", cc: CC.MOD_P1, type: "pct", def: 64 },
+        { key: "depth",     label: "Depth",     cc: CC.MOD_P2, type: "pct", def: 88 },
+        { key: "rate",      label: "Rate",      cc: CC.MOD_P3, type: "pct", def: 60 }
+      ]},
+      { index: 2, name: "ST Chorus", params: [
+        { key: "intensity", label: "Intensity", cc: CC.MOD_P1, type: "pct", def: 36 },
+        { key: "width",     label: "Width",     cc: CC.MOD_P2, type: "pct", def: 74 },
+        { key: "rate",      label: "Rate",      cc: CC.MOD_P3, type: "pct", def: 60 }
+      ]},
+      { index: 3, name: "SCF", params: [
+        { key: "speed",     label: "Speed",     cc: CC.MOD_P1, type: "pct", def: 56 },
+        { key: "width",     label: "Width",     cc: CC.MOD_P2, type: "pct", def: 68 },
+        { key: "intensity", label: "Intensity", cc: CC.MOD_P3, type: "pct", def: 80 }
+      ]},
+      { index: 4, name: "U-Vibe", params: [
+        { key: "rate",  label: "Rate",  cc: CC.MOD_P1, type: "pct",  def: 54 },
+        { key: "depth", label: "Depth", cc: CC.MOD_P2, type: "pct",  def: 80 },
+        { key: "mode",  label: "Mode",  cc: CC.MOD_P3, type: "vibe", def: 0 }
+      ]},
+      { index: 5, name: "Tremolo", params: [
+        { key: "rate",  label: "Rate",  cc: CC.MOD_P1, type: "pct", def: 59 },
+        { key: "depth", label: "Depth", cc: CC.MOD_P2, type: "pct", def: 63 }
+      ]}
+    ]
+  },
+  delay: {
+    label: "Delay", enableCC: CC.DLY_ENABLE, modeCC: CC.DLY_MODE,
+    models: ["Analog Delay", "Digital Delay", "Mod Delay", "Ping Pong"].map((name, idx) => ({
+      index: idx, name,
+      params: [
+        { key: "time",   label: "Time",   cc: CC.DLY_TIME,   type: "pct", def: 50 },
+        { key: "repeat", label: "Repeat", cc: CC.DLY_REPEAT, type: "pct", def: 40 },
+        { key: "mix",    label: "Mix",    cc: CC.DLY_MIX,    type: "pct", def: 40 }
+      ]
+    }))
+  },
+  reverb: {
+    label: "Reverb", enableCC: CC.RVB_ENABLE, modeCC: CC.RVB_MODE,
+    models: [
+      { index: 0, name: "Room", params: [
+        { key: "decay", label: "Decay", cc: CC.RVB_DECAY, type: "pct", def: 35 },
+        { key: "mix",   label: "Mix",   cc: CC.RVB_MIX,   type: "pct", def: 25 },
+        { key: "tone",  label: "Tone",  cc: CC.RVB_TONE,  type: "pct", def: 45 }
+      ]},
+      { index: 1, name: "Hall", params: [
+        { key: "decay", label: "Decay", cc: CC.RVB_DECAY, type: "pct", def: 70 },
+        { key: "mix",   label: "Mix",   cc: CC.RVB_MIX,   type: "pct", def: 45 },
+        { key: "damp",  label: "Damp",  cc: CC.RVB_TONE,  type: "pct", def: 85 }
+      ]},
+      { index: 2, name: "Plate", params: [
+        { key: "decay", label: "Decay", cc: CC.RVB_DECAY, type: "pct", def: 81 },
+        { key: "mix",   label: "Mix",   cc: CC.RVB_MIX,   type: "pct", def: 55 }
+      ]},
+      { index: 3, name: "Spring", params: [
+        { key: "decay", label: "Decay", cc: CC.RVB_DECAY, type: "pct", def: 35 },
+        { key: "mix",   label: "Mix",   cc: CC.RVB_MIX,   type: "pct", def: 45 }
+      ]}
+    ]
+  }
+};
+
+const BLOCK_ORDER = ["gate", "efx", "amp", "ir", "mod", "delay", "reverb"];
+
+function getModelDef(blockKey, modelName) {
+  const list = LIBRARY[blockKey].models;
+  if (!modelName) return list[0];
+  const norm = String(modelName).trim().toLowerCase();
+  return list.find(m => m.name.toLowerCase() === norm) || list[0];
+}
+
+function makeDefaultBlockState(blockKey, enable, modelName) {
+  const defModel = getModelDef(blockKey, modelName);
+  const params = {};
+  for (const p of defModel.params) params[p.key] = p.def;
+  return { enable, model: defModel.name, params };
+}
+
+// Bieżący stan całego łańcucha 7 bloków
+let rigState = {
+  gate:   makeDefaultBlockState("gate",   false, "Noise Gate"),
+  efx:    makeDefaultBlockState("efx",    false, "T Screamer"),
+  amp:    makeDefaultBlockState("amp",    true,  "Deluxe Rvb"),
+  ir:     makeDefaultBlockState("ir",     true,  "DR112"),
+  mod:    makeDefaultBlockState("mod",    false, "CE-1"),
+  delay:  makeDefaultBlockState("delay",  false, "Analog Delay"),
+  reverb: makeDefaultBlockState("reverb", true,  "Room")
+};
+
+let activeDrawerBlock = null;
+
+// =========================================================================
+// 2. KONWERSJA WARTOŚCI I WARSTWA BLE-MIDI (7-BIT 0..127)
+// =========================================================================
+let midiChar = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function paramValueToMidi7Bit(pDef, val) {
+  if (pDef.type === "bool") {
+    return (val === true || val === 1 || val === "true" || Number(val) >= 50) ? 127 : 0;
+  }
+  if (pDef.type === "vibe") {
+    const isVib = (String(val).toLowerCase() === "vibrato" || val === true || Number(val) >= 1);
+    return isVib ? 127 : 0;
+  }
+  if (pDef.type === "db") {
+    const db = Math.max(-12, Math.min(12, Number(val) || 0));
+    return Math.round(((db + 12) / 24) * 127); // 0 dB ≈ 64
+  }
+  if (pDef.type === "raw") {
+    return Math.max(pDef.min ?? 0, Math.min(pDef.max ?? 127, Math.round(Number(val) || 0)));
+  }
+  // Domyślnie pct (0..100% -> 0..127 jak w percentageTo7Bit z Mightier Amp)
+  const pct = Math.max(0, Math.min(100, Number(val) || 0));
+  return Math.round((pct / 100) * 127);
+}
+
+function normalizeParamValue(pDef, val) {
+  if (pDef.type === "bool") return (val === true || val === 1 || val === "true" || Number(val) >= 50);
+  if (pDef.type === "vibe") return (String(val).toLowerCase() === "vibrato" || val === true || Number(val) >= 1) ? 1 : 0;
+  if (pDef.type === "db")   return Math.max(-12, Math.min(12, Math.round(Number(val) || 0)));
+  if (pDef.type === "raw")  return Math.max(pDef.min ?? 0, Math.min(pDef.max ?? 127, Math.round(Number(val) || 0)));
+  return Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+}
+
+async function connectBLE() {
+  try {
+    addMsg("Szukam NUX Mighty Air MIDI...", "sys");
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [BLE_MIDI_SERVICE] }],
+      optionalServices: [BLE_MIDI_SERVICE]
+    });
+    device.addEventListener("gattserverdisconnected", () => {
+      midiChar = null;
+      document.getElementById("bleDot").classList.remove("connected");
+      addMsg("Rozłączono z NUX Mighty Air.", "sys");
+    });
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
+    midiChar = await service.getCharacteristic(BLE_MIDI_CHAR);
+    try {
+      await midiChar.startNotifications();
+      midiChar.addEventListener("characteristicvaluechanged", () => {});
+    } catch (_) {}
+    document.getElementById("bleDot").classList.add("connected");
+    addMsg(`Połączono z: ${device.name}`, "sys");
+  } catch (err) {
+    addMsg(`Błąd BLE: ${err.message}`, "sys");
+  }
+}
+
+async function sendMidiCC(cc, value, delayMs = 35) {
+  if (!midiChar) throw new Error("Najpierw połącz się z NUX przez BLE.");
+  const packet = new Uint8Array([
+    0x80, 0x80, 0xB0,
+    Math.max(0, Math.min(127, Math.round(cc))),
+    Math.max(0, Math.min(127, Math.round(value)))
+  ]);
+  if (midiChar.writeValueWithoutResponse) {
+    await midiChar.writeValueWithoutResponse(packet);
+  } else {
+    await midiChar.writeValue(packet);
+  }
+  if (delayMs > 0) await sleep(delayMs);
+}
+
+async function sendBlockToNux(blockKey, sendModelFirst = true) {
+  const lib = LIBRARY[blockKey];
+  const st = rigState[blockKey];
+  const mDef = getModelDef(blockKey, st.model);
+
+  // 1. Wybór modelu (zmiana modelu resetuje gałki w DSP, więc wysyłamy ją pierwszą)
+  if (sendModelFirst && lib.modeCC !== null) {
+    await sendMidiCC(lib.modeCC, mDef.index, 65);
+  }
+
+  // 2. Włączenie / wyłączenie bloku
+  await sendMidiCC(lib.enableCC, st.enable ? 127 : 0, 40);
+
+  // 3. Jeśli blok włączony, wysyłamy wszystkie jego wewnętrzne pokrętła
+  if (st.enable) {
+    for (const pDef of mDef.params) {
+      const val = st.params[pDef.key] !== undefined ? st.params[pDef.key] : pDef.def;
+      const midiVal = paramValueToMidi7Bit(pDef, val);
+      await sendMidiCC(pDef.cc, midiVal, 35);
+    }
+  }
+}
+
+async function applyRigFromAI(args) {
+  const changedBlocks = [];
+
+  // Opcjonalna zmiana kanału przed wgraniem bloków
+  if (args.channel !== undefined && args.channel !== null) {
+    const ch = Math.max(0, Math.min(6, Math.round(Number(args.channel))));
+    await sendMidiCC(CC.CHANNEL, ch, 160);
+  }
+
+  for (const blockKey of BLOCK_ORDER) {
+    const patch = args[blockKey];
+    if (!patch || typeof patch !== "object") continue;
+
+    const st = rigState[blockKey];
+    let modelChanged = false;
+
+    if (patch.model) {
+      const newModelDef = getModelDef(blockKey, patch.model);
+      if (newModelDef.name !== st.model) {
+        st.model = newModelDef.name;
+        // Zresetuj gałki do sensownych domyślnych dla nowego modelu, zanim nadpiszemy je z AI
+        const fresh = {};
+        for (const p of newModelDef.params) fresh[p.key] = p.def;
+        st.params = fresh;
+        modelChanged = true;
+      }
+    }
+
+    if (typeof patch.enable === "boolean") {
+      st.enable = patch.enable;
+    }
+
+    const mDef = getModelDef(blockKey, st.model);
+    for (const pDef of mDef.params) {
+      // Dopasowanie po kluczu (z obsługą drobnych synonimów, np. mid -> middle)
+      let incoming = patch[pDef.key];
+      if (incoming === undefined && pDef.key === "middle") incoming = patch.mid;
+      if (incoming === undefined && pDef.key === "level_db") incoming = patch.level;
+      if (incoming !== undefined && incoming !== null) {
+        st.params[pDef.key] = normalizeParamValue(pDef, incoming);
+      }
+    }
+
+    await sendBlockToNux(blockKey, modelChanged || Boolean(patch.model));
+    changedBlocks.push(blockKey);
+  }
+
+  renderChainBar();
+  if (activeDrawerBlock) renderDrawer(activeDrawerBlock);
+  return changedBlocks;
+}
+
+function buildRigSummaryText() {
+  const lines = [];
+  for (const b of BLOCK_ORDER) {
+    const st = rigState[b];
+    if (!st.enable) continue;
+    const mDef = getModelDef(b, st.model);
+    const knobs = mDef.params.map(p => {
+      const v = st.params[p.key];
+      if (p.type === "bool") return `${p.label}:${v ? "ON" : "OFF"}`;
+      if (p.type === "vibe") return `${p.label}:${v ? "Vib" : "Chr"}`;
+      if (p.type === "db")   return `${p.label}:${v > 0 ? "+" + v : v}dB`;
+      return `${p.label}:${v}`;
+    }).join(", ");
+    lines.push(`• ${LIBRARY[b].label}: ${st.model} (${knobs})`);
+  }
+  return lines.join("\n");
+}
+
+// =========================================================================
+// 3. UI ŁAŃCUCHA 7 BLOKÓW I SUWAKÓW NA ŻYWO
+// =========================================================================
+function renderChainBar() {
+  document.querySelectorAll("#chainBar .blk-btn").forEach(btn => {
+    const key = btn.dataset.block;
+    const st = rigState[key];
+    btn.classList.toggle("on", st.enable);
+    btn.classList.toggle("selected", activeDrawerBlock === key);
+    const sub = btn.querySelector(".blk-sub");
+    if (!st.enable) {
+      sub.textContent = "OFF";
+    } else if (key === "gate") {
+      sub.textContent = `T:${st.params.threshold}`;
+    } else {
+      sub.textContent = st.model.replace(" EG Magnetic", "");
+    }
+  });
+}
+
+let sliderDebounce = {};
+function scheduleParamSend(blockKey, pDef, val) {
+  const id = `${blockKey}_${pDef.key}`;
+  clearTimeout(sliderDebounce[id]);
+  sliderDebounce[id] = setTimeout(async () => {
+    if (!midiChar) return;
+    try {
+      await sendMidiCC(pDef.cc, paramValueToMidi7Bit(pDef, val), 0);
+    } catch (_) {}
+  }, 55);
+}
+
+function renderDrawer(blockKey) {
+  const drawer = document.getElementById("blockDrawer");
+  if (!blockKey) {
+    drawer.classList.remove("open");
+    drawer.innerHTML = "";
+    activeDrawerBlock = null;
+    renderChainBar();
+    return;
+  }
+  activeDrawerBlock = blockKey;
+  renderChainBar();
+
+  const lib = LIBRARY[blockKey];
+  const st = rigState[blockKey];
+  const mDef = getModelDef(blockKey, st.model);
+
+  drawer.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "drawer-head";
+
+  // Przycisk ON/OFF bloku
+  const toggleBtn = document.createElement("button");
+  toggleBtn.className = `toggle-pill ${st.enable ? "active" : ""}`;
+  toggleBtn.textContent = `${lib.label}: ${st.enable ? "ON" : "OFF"}`;
+  toggleBtn.onclick = async () => {
+    st.enable = !st.enable;
+    renderDrawer(blockKey);
+    if (midiChar) {
+      try { await sendBlockToNux(blockKey, false); } catch (e) { addMsg(`⚠️ ${e.message}`, "sys"); }
+    }
+  };
+  head.appendChild(toggleBtn);
+
+  // Selektor modelu (dla bloków z >1 modelem)
+  if (lib.models.length > 1) {
+    const sel = document.createElement("select");
+    for (const m of lib.models) {
+      const opt = document.createElement("option");
+      opt.value = m.name;
+      opt.textContent = m.cat ? `[${m.cat}] ${m.name}` : m.name;
+      if (m.name === st.model) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.onchange = async () => {
+      st.model = sel.value;
+      const newDef = getModelDef(blockKey, st.model);
+      const fresh = {};
+      for (const p of newDef.params) fresh[p.key] = p.def;
+      st.params = fresh;
+      st.enable = true;
+      renderDrawer(blockKey);
+      if (midiChar) {
+        try { await sendBlockToNux(blockKey, true); } catch (e) { addMsg(`⚠️ ${e.message}`, "sys"); }
+      }
+    };
+    head.appendChild(sel);
+  }
+
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "secondary small";
+  closeBtn.textContent = "✕";
+  closeBtn.onclick = () => renderDrawer(null);
+  head.appendChild(closeBtn);
+  drawer.appendChild(head);
+
+  // Suwaki i przełączniki wszystkich wewnętrznych pokręteł modelu
+  for (const pDef of mDef.params) {
+    const row = document.createElement("div");
+    row.className = "knob-row";
+    const curVal = st.params[pDef.key] !== undefined ? st.params[pDef.key] : pDef.def;
+
+    if (pDef.type === "bool" || pDef.type === "vibe") {
+      const top = document.createElement("div");
+      top.className = "knob-top";
+      top.innerHTML = `<span>${pDef.label}</span>`;
+      const sw = document.createElement("button");
+      const isOn = pDef.type === "bool" ? Boolean(curVal) : Number(curVal) >= 1;
+      sw.className = `toggle-pill ${isOn ? "active" : ""}`;
+      sw.textContent = pDef.type === "bool" ? (isOn ? "ON" : "OFF") : (isOn ? "Vibrato" : "Chorus");
+      sw.onclick = async () => {
+        st.params[pDef.key] = pDef.type === "bool" ? !isOn : (isOn ? 0 : 1);
+        renderDrawer(blockKey);
+        if (midiChar) {
+          try { await sendMidiCC(pDef.cc, paramValueToMidi7Bit(pDef, st.params[pDef.key]), 0); } catch (_) {}
+        }
+      };
+      top.appendChild(sw);
+      row.appendChild(top);
+    } else {
+      const min = pDef.min ?? 0;
+      const max = pDef.max ?? 100;
+      const fmtVal = v => pDef.type === "db" ? `${v > 0 ? "+" : ""}${v} dB` : (pDef.type === "raw" ? `#${v}` : `${v}%`);
+      const top = document.createElement("div");
+      top.className = "knob-top";
+      const valSpan = document.createElement("span");
+      valSpan.className = "val";
+      valSpan.textContent = fmtVal(curVal);
+      top.innerHTML = `<span>${pDef.label}</span>`;
+      top.appendChild(valSpan);
+
+      const range = document.createElement("input");
+      range.type = "range";
+      range.min = min; range.max = max; range.step = 1; range.value = curVal;
+      range.oninput = () => {
+        const v = Number(range.value);
+        st.params[pDef.key] = v;
+        valSpan.textContent = fmtVal(v);
+        if (blockKey === "gate" && pDef.key === "threshold") renderChainBar();
+        scheduleParamSend(blockKey, pDef, v);
+      };
+      row.appendChild(top);
+      row.appendChild(range);
+    }
+    drawer.appendChild(row);
+  }
+
+  drawer.classList.add("open");
+}
+
+document.querySelectorAll("#chainBar .blk-btn").forEach(btn => {
+  btn.onclick = () => {
+    const key = btn.dataset.block;
+    renderDrawer(activeDrawerBlock === key ? null : key);
+  };
+});
+
+// =========================================================================
+// 4. INTEGRACJA Z GEMINI API (PEŁNA BIBLIOTEKA 7 BLOKÓW + RETRY)
+// =========================================================================
+const DEFAULT_USER_PROMPT = `Jesteś moim technikiem gitarowym dla NUX Mighty Air (firmware v2.3).
+Dobieraj pełne, realistyczne łańcuchy brzmieniowe (właściwy wzmacniacz, dopasowana kolumna IR, odpowiednia kostka EFX oraz efekty czasowe).
+Po wgraniu ustawień krótko wyjaśnij charakter brzmienia i zasugeruj pozycję przetworników w gitarze.`;
+
+function buildHardwareSystemContext() {
+  const describeBlock = bKey => LIBRARY[bKey].models.map(m => {
+    const pNames = m.params.map(p => p.key).join(", ");
+    const cab = m.defaultCab ? ` [domyślna IR: ${m.defaultCab}]` : "";
+    return `- ${m.name}${cab}: (${pNames})`;
+  }).join("\n");
+
+  return `
+[SYSTEMOWA BIBLIOTEKA SPRZĘTOWA NUX MIGHTY AIR v2.3 — ZAWSZE STOSUJ]
+Gdy użytkownik prosi o brzmienie, piosenkę, gatunek lub korektę (np. "więcej środka", "wyłącz delay", "dodaj fuzz"), ZAWSZE wywołaj funkcję \`set_nux_rig\`.
+Przy nowym brzmieniu ustaw WSZYSTKIE 7 bloków (wyłącz niepotrzebne przez enable:false, aby nie zostały śmieci z poprzedniego brzmienia).
+Przy drobnej korekcie (np. "trochę mniej gainu" lub "dodaj chorus") przekaż tylko bloki wymagające zmiany.
+
+DOSTĘPNE MODELE I ICH DOKŁADNE POKRĘTŁA:
+1. GATE: threshold (0-100), decay (0-100)
+2. EFX (kostki przed wzmacniaczem):
+${describeBlock("efx")}
+3. AMP (wzmacniacze):
+${describeBlock("amp")}
+4. IR (kolumny, parametr level_db od -12 do +12, neutralnie 0):
+- Gitarowe: V1960, A212, BS410, DR112, GB412, JZ120, TR212, V412
+- Basowe: AGL DB810, AMP SV810, MKB 410, TRC 410
+- Akustyczne: G HBird EG Magnetic, G J15 EG Magnetic, M D45 EG Magnetic, GIB J200 EG Magnetic, GIB J45 EG Magnetic, TL 314 EG Magnetic, M HD28 EG Magnetic
+5. MOD:
+${describeBlock("mod")}
+6. DELAY: Analog Delay, Digital Delay, Mod Delay, Ping Pong -> (time, repeat, mix)
+7. REVERB:
+${describeBlock("reverb")}
+
+AKTUALNY STAN RIGU NA GŁOŚNIKU:
+${JSON.stringify(rigState)}`;
+}
+
+const TOOLS_DEF = [{
+  functionDeclarations: [{
+    name: "set_nux_rig",
+    description: "Ustawia pełny łańcuch 7 bloków (lub wybrane bloki) i ich wewnętrzne pokrętła bezpośrednio w NUX Mighty Air v2.3 przez Bluetooth.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        channel: { type: "INTEGER", description: "Opcjonalnie przełącz kanał (0=Clean, 1=OD, 2=Dist, 3=AGSim, 4=PopBass, 5=RockBass, 6=FunkBass)." },
+        gate: {
+          type: "OBJECT",
+          description: "Bramka szumów (Noise Gate).",
+          properties: {
+            enable:    { type: "BOOLEAN" },
+            threshold: { type: "INTEGER", description: "0-100" },
+            decay:     { type: "INTEGER", description: "0-100" }
+          }
+        },
+        efx: {
+          type: "OBJECT",
+          description: "Kostka Pre-EFX przed wzmacniaczem. Ustaw tylko pokrętła należące do wybranego modelu.",
+          properties: {
+            enable:    { type: "BOOLEAN" },
+            model:     { type: "STRING", enum: LIBRARY.efx.models.map(m => m.name) },
+            level:     { type: "INTEGER", description: "0-100" },
+            volume:    { type: "INTEGER", description: "0-100" },
+            gain:      { type: "INTEGER", description: "0-100" },
+            drive:     { type: "INTEGER", description: "0-100" },
+            tone:      { type: "INTEGER", description: "0-100" },
+            filter:    { type: "INTEGER", description: "0-100 (ST Singer)" },
+            sustain:   { type: "INTEGER", description: "0-100 (Muff Fuzz, Rose Comp)" },
+            bass:      { type: "INTEGER", description: "0-100 (3 Band EQ)" },
+            middle:    { type: "INTEGER", description: "0-100 (3 Band EQ)" },
+            treble:    { type: "INTEGER", description: "0-100 (3 Band EQ)" },
+            rate:      { type: "INTEGER", description: "0-100" },
+            depth:     { type: "INTEGER", description: "0-100" },
+            intensity: { type: "INTEGER", description: "0-100 (PH 100)" },
+            boost:     { type: "BOOLEAN", description: "Katana Boost ON/OFF" },
+            mode:      { type: "STRING", enum: ["Chorus", "Vibrato"], description: "Uni Vibe Mode" },
+            type:      { type: "INTEGER", description: "Touch Wah Type (0-5)" },
+            wow:       { type: "INTEGER", description: "0-100 (Touch Wah)" },
+            sense:     { type: "INTEGER", description: "0-100 (Touch Wah)" }
+          }
+        },
+        amp: {
+          type: "OBJECT",
+          description: "Wzmacniacz i jego wewnętrzne pokrętła.",
+          properties: {
+            enable:   { type: "BOOLEAN" },
+            model:    { type: "STRING", enum: LIBRARY.amp.models.map(m => m.name) },
+            gain:     { type: "INTEGER", description: "0-100" },
+            level:    { type: "INTEGER", description: "0-100 (głośność wyjściowa wzmacniacza)" },
+            bass:     { type: "INTEGER", description: "0-100" },
+            middle:   { type: "INTEGER", description: "0-100 (nieobecne w Class A30)" },
+            treble:   { type: "INTEGER", description: "0-100" },
+            presence: { type: "INTEGER", description: "0-100 (Brit 800, 1987x50, Fireman HBE, Dual Rect, DIE VH4)" },
+            bright:   { type: "BOOLEAN", description: "Przełącznik Bright (Jazz Clean, Twin Rvb)" },
+            cut:      { type: "INTEGER", description: "0-100 (Class A30)" },
+            mid_freq: { type: "INTEGER", description: "0-100 (basowe: AGL, Starlift, MLD)" },
+            contour:  { type: "BOOLEAN", description: "Przełącznik Contour (Starlift)" }
+          }
+        },
+        ir: {
+          type: "OBJECT",
+          description: "Symulacja kolumny głośnikowej (IR).",
+          properties: {
+            enable:   { type: "BOOLEAN" },
+            model:    { type: "STRING", enum: LIBRARY.ir.models.map(m => m.name) },
+            level_db: { type: "INTEGER", description: "Głośność kolumny od -12 do +12 dB (domyślnie 0)" }
+          }
+        },
+        mod: {
+          type: "OBJECT",
+          description: "Efekt modulacji (MOD).",
+          properties: {
+            enable:    { type: "BOOLEAN" },
+            model:     { type: "STRING", enum: LIBRARY.mod.models.map(m => m.name) },
+            intensity: { type: "INTEGER", description: "0-100 (PH 100, CE-1, ST Chorus, SCF)" },
+            rate:      { type: "INTEGER", description: "0-100 (PH 100, CE-1, ST Chorus, U-Vibe, Tremolo)" },
+            speed:     { type: "INTEGER", description: "0-100 (SCF)" },
+            depth:     { type: "INTEGER", description: "0-100 (CE-1, U-Vibe, Tremolo)" },
+            width:     { type: "INTEGER", description: "0-100 (ST Chorus, SCF)" },
+            mode:      { type: "STRING", enum: ["Chorus", "Vibrato"], description: "U-Vibe Mode" }
+          }
+        },
+        delay: {
+          type: "OBJECT",
+          description: "Efekt Delay.",
+          properties: {
+            enable: { type: "BOOLEAN" },
+            model:  { type: "STRING", enum: LIBRARY.delay.models.map(m => m.name) },
+            time:   { type: "INTEGER", description: "0-100" },
+            repeat: { type: "INTEGER", description: "0-100" },
+            mix:    { type: "INTEGER", description: "0-100" }
+          }
+        },
+        reverb: {
+          type: "OBJECT",
+          description: "Efekt pogłosu (Reverb).",
+          properties: {
+            enable: { type: "BOOLEAN" },
+            model:  { type: "STRING", enum: LIBRARY.reverb.models.map(m => m.name) },
+            decay:  { type: "INTEGER", description: "0-100" },
+            mix:    { type: "INTEGER", description: "0-100" },
+            tone:   { type: "INTEGER", description: "0-100 (tylko Room)" },
+            damp:   { type: "INTEGER", description: "0-100 (tylko Hall)" }
+          }
+        }
+      }
+    }
+  }]
+}];
+
+let history = [];
+
+async function callGemini(apiKey, maxRetries = 3) {
+  const userGemPrompt = localStorage.getItem("nux_gem_prompt") || DEFAULT_USER_PROMPT;
+  const fullSysPrompt = `${userGemPrompt}\n\n${buildHardwareSystemContext()}`;
+  const modelName = (localStorage.getItem("nux_gemini_model") || DEFAULT_MODEL).trim();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: fullSysPrompt }] },
+        contents: history,
+        tools: TOOLS_DEF,
+        generationConfig: { temperature: 0.35 }
+      })
+    });
+    const data = await res.json();
+    if (res.ok) return data.candidates[0].content;
+
+    const msg = data.error?.message || `Błąd HTTP ${res.status}`;
+    const isTransient = res.status === 503 || res.status === 429 || /high demand|overloaded|temporarily/i.test(msg);
+    if (isTransient && attempt < maxRetries) {
+      addMsg(`⏳ Serwer Gemini przeciążony — ponawiam (${attempt + 1}/${maxRetries})...`, "sys");
+      await sleep(attempt * 1800);
+      continue;
+    }
+    throw new Error(msg);
+  }
+}
+
+async function handleSend() {
+  const input = document.getElementById("promptInput");
+  const text = input.value.trim();
+  const apiKey = localStorage.getItem("nux_api_key");
+  const fastMode = localStorage.getItem("nux_fast_mode") === "true";
+  if (!text) return;
+  if (!apiKey) { addMsg("Uzupełnij klucz Gemini API w ustawieniach (⚙️).", "sys"); return; }
+
+  input.value = "";
+  addMsg(text, "user");
+  const snapshotLen = history.length;
+  history.push({ role: "user", parts: [{ text }] });
+
+  const btn = document.getElementById("btnSend");
+  btn.disabled = true;
+  let rigAppliedThisTurn = false;
+
+  try {
+    let modelContent = await callGemini(apiKey);
+    history.push(modelContent);
+
+    while (modelContent.parts?.some(p => p.functionCall)) {
+      const responseParts = [];
+      for (const part of modelContent.parts) {
+        if (!part.functionCall) continue;
+        const { name, args } = part.functionCall;
+        if (name === "set_nux_rig") {
+          addMsg("🎛️ Wgrywam pełny łańcuch na NUX Mighty Air...", "sys");
+          let toolResult;
+          try {
+            const changed = await applyRigFromAI(args);
+            rigAppliedThisTurn = true;
+            addMsg(`✅ Wgrano na NUX (${changed.join(", ").toUpperCase()}):\n${buildRigSummaryText()}`, "ok");
+            toolResult = { status: "success", updated_blocks: changed, current_rig: rigState };
+          } catch (e) {
+            toolResult = { status: "error", message: e.message };
+            addMsg(`⚠️ ${e.message}`, "sys");
+          }
+          responseParts.push({ functionResponse: { name, response: toolResult } });
+        }
+      }
+      history.push({ role: "user", parts: responseParts });
+
+      if (fastMode && rigAppliedThisTurn) {
+        const localReply = "Gotowe! Kliknij dowolny blok na górnym pasku, aby podejrzeć lub doregulować pokrętła.";
+        history.push({ role: "model", parts: [{ text: localReply }] });
+        addMsg(localReply, "ai");
+        return;
+      }
+
+      try {
+        modelContent = await callGemini(apiKey);
+        history.push(modelContent);
+      } catch (followUpErr) {
+        if (rigAppliedThisTurn) {
+          const fb = "Brzmienie zostało wgrane na głośnik (kliknij bloki na górze, aby zobaczyć gałki), ale Gemini nie dopisał komentarza przez chwilowe przeciążenie.";
+          history.push({ role: "model", parts: [{ text: fb }] });
+          addMsg(fb, "ai");
+          return;
+        }
+        throw followUpErr;
+      }
+    }
+
+    const reply = modelContent.parts?.map(p => p.text || "").join("").trim();
+    if (reply) addMsg(reply, "ai");
+  } catch (err) {
+    history.length = snapshotLen;
+    addMsg(`Błąd: ${err.message}`, "sys");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// =========================================================================
+// 5. AKCJE POMOCNICZE I OBSŁUGA INTERFEJSU
+// =========================================================================
+function addMsg(text, cls) {
+  const chat = document.getElementById("chat");
+  const div = document.createElement("div");
+  div.className = `msg ${cls}`;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+window.selectChannel = async (ch) => {
+  try {
+    await sendMidiCC(CC.CHANNEL, ch, 120);
+    addMsg(`🔀 Przełączono na kanał ${ch + 1}`, "sys");
+  } catch (e) { addMsg(`⚠️ ${e.message}`, "sys"); }
+};
+
+window.saveCurrentPresetToNux = async () => {
+  if (!confirm("Zapisać aktualne ustawienia na stałe w bieżącym kanale głośnika NUX?")) return;
+  try {
+    await sendMidiCC(CC.CTRL_CMD, 126, 80); // 0x7e = saveCurrentPreset
+    addMsg("💾 Zapisano bieżące brzmienie w pamięci głośnika NUX!", "ok");
+  } catch (e) { addMsg(`⚠️ ${e.message}`, "sys"); }
+};
+
+window.resendFullRig = async () => {
+  try {
+    for (const b of BLOCK_ORDER) await sendBlockToNux(b, true);
+    addMsg("🔄 Wysłano ponownie wszystkie 7 bloków na głośnik.", "ok");
+  } catch (e) { addMsg(`⚠️ ${e.message}`, "sys"); }
+};
+
+window.clearChat = () => {
+  history = [];
+  document.getElementById("chat").innerHTML = '<div class="msg sys">Wyczyszczono historię czatu. Bieżący stan 7 bloków na pasku został zachowany.</div>';
+  document.getElementById("toolsPanel").classList.remove("open");
+};
+
+document.getElementById("btnConnect").onclick = connectBLE;
+document.getElementById("btnSend").onclick = handleSend;
+document.getElementById("promptInput").onkeydown = e => { if (e.key === "Enter") handleSend(); };
+
+// Ustawienia
+const settingsPanel = document.getElementById("settingsPanel");
+document.getElementById("btnSettings").onclick = () => {
+  document.getElementById("apiKeyInput").value = localStorage.getItem("nux_api_key") || "";
+  document.getElementById("modelInput").value = localStorage.getItem("nux_gemini_model") || DEFAULT_MODEL;
+  document.getElementById("gemPromptInput").value = localStorage.getItem("nux_gem_prompt") || DEFAULT_USER_PROMPT;
+  document.getElementById("fastModeInput").checked = localStorage.getItem("nux_fast_mode") === "true";
+  settingsPanel.classList.add("open");
+};
+document.getElementById("btnCloseSettings").onclick = () => settingsPanel.classList.remove("open");
+document.getElementById("btnSaveSettings").onclick = () => {
+  localStorage.setItem("nux_api_key", document.getElementById("apiKeyInput").value.trim());
+  localStorage.setItem("nux_gemini_model", document.getElementById("modelInput").value.trim() || DEFAULT_MODEL);
+  localStorage.setItem("nux_gem_prompt", document.getElementById("gemPromptInput").value.trim());
+  localStorage.setItem("nux_fast_mode", document.getElementById("fastModeInput").checked ? "true" : "false");
+  settingsPanel.classList.remove("open");
+  addMsg("Zapisano ustawienia lokalnie na telefonie.", "sys");
+};
+
+// Narzędzia & Tester CC
+const toolsPanel = document.getElementById("toolsPanel");
+document.getElementById("btnTools").onclick = () => toolsPanel.classList.add("open");
+document.getElementById("btnCloseTools").onclick = () => toolsPanel.classList.remove("open");
+document.getElementById("btnSendTestCc").onclick = async () => {
+  try {
+    const cc = Number(document.getElementById("testCc").value);
+    const val = Number(document.getElementById("testVal").value);
+    await sendMidiCC(cc, val, 40);
+    addMsg(`📤 Wysłano CC ${cc} = ${val}`, "sys");
+  } catch (e) { addMsg(`⚠️ ${e.message}`, "sys"); }
+};
+
+renderChainBar();
+</script>
+</body>
+</html>
