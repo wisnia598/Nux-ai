@@ -35,6 +35,7 @@
     .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
     .msg.ai { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
     .msg.sys { align-self: center; background: transparent; color: var(--muted); font-size: 12px; text-align: center; }
+    .msg.ok { align-self: center; background: rgba(46, 204, 113, 0.12); color: var(--ok); border: 1px solid rgba(46, 204, 113, 0.3); font-size: 12px; text-align: center; }
     footer {
       display: flex; gap: 8px; padding: 10px; background: var(--surface); border-top: 1px solid var(--border);
     }
@@ -73,7 +74,7 @@
   </header>
 
   <main id="chat">
-    <div class="msg sys">1. Wpisz klucz Gemini API w ⚙️ (zapisze się lokalnie na telefonie).<br>2. Wyłącz aplikację Mighty Amp w tle i kliknij „Połącz BLE”.<br>3. Po połączeniu naciśnij fizyczny przycisk Channel na głośniku, aby sprawdzić nasłuch BLE-MIDI.</div>
+    <div class="msg sys">1. Wpisz klucz Gemini API w ⚙️ (zapisze się lokalnie na telefonie).<br>2. Wyłącz aplikację Mighty Amp w tle i kliknij „Połącz BLE”.</div>
   </main>
 
   <footer>
@@ -97,6 +98,10 @@
         <label>Instrukcja z Twojego Gema (gitara, przetworniki, styl)</label>
         <textarea id="gemPromptInput" rows="5"></textarea>
       </div>
+      <label class="check-row">
+        <input id="fastModeInput" type="checkbox" />
+        Tryb szybki (1 zapytanie API: wgrywa ustawienia bez dodatkowego opisu)
+      </label>
       <div class="row">
         <button id="btnSaveSettings" style="flex:1">Zapisz</button>
         <button class="secondary" id="btnCloseSettings">Zamknij</button>
@@ -108,7 +113,7 @@
   <div id="testPanel" class="panel">
     <div class="card">
       <strong>Diagnostyka BLE-MIDI (NUX v2.3)</strong>
-      <div class="hint">Przetestuj zmianę kanału (powinna zmienić kolor diody LED na głośniku):</div>
+      <div class="hint">Zmiana kanału (powinna zmienić kolor diody LED na głośniku):</div>
       <div class="row">
         <button class="secondary small" style="flex:1" onclick="runQuickCC(49, 0)">CC 49 = 0 (K1)</button>
         <button class="secondary small" style="flex:1" onclick="runQuickCC(49, 1)">CC 49 = 1 (K2)</button>
@@ -123,13 +128,14 @@
       <div class="hint">Test Gain (sprawdź, który numer CC zmienia przester):</div>
       <div class="row">
         <button class="secondary small" style="flex:1" onclick="runQuickCC(13, 95)">CC 13 = 95</button>
+        <button class="secondary small" style="flex:1" onclick="runQuickCC(13, 10)">CC 13 = 10</button>
         <button class="secondary small" style="flex:1" onclick="runQuickCC(79, 95)">CC 79 = 95</button>
         <button class="secondary small" style="flex:1" onclick="runQuickCC(79, 10)">CC 79 = 10</button>
       </div>
       <hr />
       <div class="row">
-        <div style="flex:1"><label>Własny CC (0-127)</label><input id="testCc" type="number" value="49" min="0" max="127" /></div>
-        <div style="flex:1"><label>Wartość (0-127)</label><input id="testVal" type="number" value="1" min="0" max="127" /></div>
+        <div style="flex:1"><label>Własny CC (0-127)</label><input id="testCc" type="number" value="13" min="0" max="127" /></div>
+        <div style="flex:1"><label>Wartość (0-127)</label><input id="testVal" type="number" value="80" min="0" max="127" /></div>
       </div>
       <label class="check-row">
         <input id="chkWriteResponse" type="checkbox" />
@@ -227,7 +233,6 @@ async function connectBLE() {
     const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
     midiChar = await service.getCharacteristic(BLE_MIDI_CHAR);
 
-    // Włącz subskrypcję powiadomień (kluczowe dla wielu urządzeń BLE-MIDI / NUX)
     try {
       await midiChar.startNotifications();
       midiChar.addEventListener("characteristicvaluechanged", onBleMidiMessage);
@@ -296,8 +301,22 @@ async function applyNuxParameters(params) {
   return applied;
 }
 
+function formatAppliedSummary(applied) {
+  const parts = [];
+  if (applied.amp_model) parts.push(`Wzmacniacz: ${applied.amp_model}`);
+  if (applied.amp_gain !== undefined) parts.push(`Gain: ${applied.amp_gain}`);
+  if (applied.amp_bass !== undefined || applied.amp_mid !== undefined || applied.amp_treble !== undefined) {
+    parts.push(`EQ (B/M/T): ${applied.amp_bass ?? "-"}/${applied.amp_mid ?? "-"}/${applied.amp_treble ?? "-"}`);
+  }
+  if (applied.reverb_enable) parts.push(`Reverb ON (Mix: ${applied.reverb_mix ?? "-"})`);
+  if (applied.delay_enable) parts.push(`Delay ON (Mix: ${applied.delay_mix ?? "-"})`);
+  if (applied.mod_enable) parts.push(`Mod ON`);
+  if (applied.efx_enable) parts.push(`EFX ON (#${applied.efx_model ?? "-"})`);
+  return parts.length ? parts.join(" | ") : JSON.stringify(applied);
+}
+
 // =========================================================================
-// 3. INTEGRACJA Z GEMINI API (FUNCTION CALLING)
+// 3. INTEGRACJA Z GEMINI API (FUNCTION CALLING + RETRY)
 // =========================================================================
 const DEFAULT_GEM_PROMPT = `Jesteś moim technikiem gitarowym dla NUX Mighty Air (firmware v2.3).
 Gdy proszę o brzmienie, utwór lub korektę (np. "mniej dołu", "dodaj delay"), ZAWSZE wywołaj narzędzie set_nux_tone.
@@ -342,38 +361,59 @@ const TOOLS_DEF = [{
 
 let history = [];
 
-async function callGemini(apiKey) {
+async function callGemini(apiKey, maxRetries = 3) {
   const sysPrompt = localStorage.getItem("nux_gem_prompt") || DEFAULT_GEM_PROMPT;
   const modelName = (localStorage.getItem("nux_gemini_model") || DEFAULT_MODEL).trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: sysPrompt }] },
-      contents: history,
-      tools: TOOLS_DEF,
-      generationConfig: { temperature: 0.4 }
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error?.message || "Błąd Gemini API");
-  return data.candidates[0].content;
+
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: sysPrompt }] },
+        contents: history,
+        tools: TOOLS_DEF,
+        generationConfig: { temperature: 0.4 }
+      })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      return data.candidates[0].content;
+    }
+
+    const msg = data.error?.message || `Błąd HTTP ${res.status}`;
+    const isTransient = res.status === 503 || res.status === 429 || /high demand|overloaded|temporarily/i.test(msg);
+
+    if (isTransient && attempt < maxRetries) {
+      const waitMs = attempt * 1800;
+      addMsg(`⏳ Serwer Gemini chwilowo przeciążony — ponawiam (${attempt + 1}/${maxRetries})...`, "sys");
+      await sleep(waitMs);
+      continue;
+    }
+    throw new Error(msg);
+  }
 }
 
 async function handleSend() {
   const input = document.getElementById("promptInput");
   const text = input.value.trim();
   const apiKey = localStorage.getItem("nux_api_key");
+  const fastMode = localStorage.getItem("nux_fast_mode") === "true";
   if (!text) return;
   if (!apiKey) { addMsg("Uzupełnij klucz Gemini API w ustawieniach (⚙️).", "sys"); return; }
 
   input.value = "";
   addMsg(text, "user");
+
+  const historySnapshotLen = history.length;
   history.push({ role: "user", parts: [{ text }] });
 
   const btn = document.getElementById("btnSend");
   btn.disabled = true;
+
+  let toneAppliedThisTurn = false;
+  let lastAppliedObj = null;
 
   try {
     let modelContent = await callGemini(apiKey);
@@ -389,6 +429,10 @@ async function handleSend() {
           let toolResult;
           try {
             const applied = await applyNuxParameters(args);
+            const count = Object.keys(applied).length;
+            toneAppliedThisTurn = true;
+            lastAppliedObj = applied;
+            addMsg(`✅ Wysłano na NUX (${count} parametrów): ${formatAppliedSummary(applied)}`, "ok");
             toolResult = { status: "success", applied, currentState };
           } catch (e) {
             toolResult = { status: "error", message: e.message };
@@ -398,13 +442,35 @@ async function handleSend() {
         }
       }
       history.push({ role: "user", parts: responseParts });
-      modelContent = await callGemini(apiKey);
-      history.push(modelContent);
+
+      // W trybie szybkim pomijamy drugie zapytanie API i domykamy historię lokalnie
+      if (fastMode && toneAppliedThisTurn) {
+        const localReply = `Ustawienia zostały wgrane na głośnik (${formatAppliedSummary(lastAppliedObj)}).`;
+        history.push({ role: "model", parts: [{ text: localReply }] });
+        addMsg(localReply, "ai");
+        return;
+      }
+
+      try {
+        modelContent = await callGemini(apiKey);
+        history.push(modelContent);
+      } catch (followUpErr) {
+        // Parametry już są wgrane na głośnik — nie psujemy historii rozmowy!
+        if (toneAppliedThisTurn) {
+          const fallbackText = `Brzmienie zostało wgrane na NUX (${formatAppliedSummary(lastAppliedObj)}), ale serwer Gemini był chwilowo przeciążony i nie dopisał komentarza.`;
+          history.push({ role: "model", parts: [{ text: fallbackText }] });
+          addMsg(fallbackText, "ai");
+          return;
+        }
+        throw followUpErr;
+      }
     }
 
     const reply = modelContent.parts?.map(p => p.text || "").join("").trim();
     if (reply) addMsg(reply, "ai");
   } catch (err) {
+    // Cofnij niedomkniętą turę w historii, aby nie zablokować kolejnych wiadomości
+    history.length = historySnapshotLen;
     addMsg(`Błąd: ${err.message}`, "sys");
   } finally {
     btn.disabled = false;
@@ -451,6 +517,7 @@ document.getElementById("btnSettings").onclick = () => {
   document.getElementById("apiKeyInput").value = localStorage.getItem("nux_api_key") || "";
   document.getElementById("modelInput").value = localStorage.getItem("nux_gemini_model") || DEFAULT_MODEL;
   document.getElementById("gemPromptInput").value = localStorage.getItem("nux_gem_prompt") || DEFAULT_GEM_PROMPT;
+  document.getElementById("fastModeInput").checked = localStorage.getItem("nux_fast_mode") === "true";
   settingsPanel.classList.add("open");
 };
 document.getElementById("btnCloseSettings").onclick = () => settingsPanel.classList.remove("open");
@@ -458,6 +525,7 @@ document.getElementById("btnSaveSettings").onclick = () => {
   localStorage.setItem("nux_api_key", document.getElementById("apiKeyInput").value.trim());
   localStorage.setItem("nux_gemini_model", document.getElementById("modelInput").value.trim() || DEFAULT_MODEL);
   localStorage.setItem("nux_gem_prompt", document.getElementById("gemPromptInput").value.trim());
+  localStorage.setItem("nux_fast_mode", document.getElementById("fastModeInput").checked ? "true" : "false");
   settingsPanel.classList.remove("open");
   addMsg("Zapisano ustawienia lokalnie na telefonie.", "sys");
 };
